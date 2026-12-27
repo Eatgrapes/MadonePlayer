@@ -1,0 +1,23 @@
+[package]
+name = "renderer"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+raw-window-handle = { version = "0.6.2", features = ["std"] }
+thiserror = "2"
+lru = { version = "0.19", default-features = false }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
+ash-window = "0.13"
+skia-safe = { workspace = true, features = ["vulkan"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+skia-safe = { workspace = true, features = ["metal"] }
+objc2 = { version = "0.6", default-features = false, features = ["std"] }
+raw-window-metal = "1.1"
+objc2-core-foundation = { version = "0.3.2", default-features = false }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["MTLDevice", "MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLAllocation", "MTLResource", "MTLTexture"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["objc2-core-foundation", "objc2-metal", "CALayer", "CAMetalLayer"] }
