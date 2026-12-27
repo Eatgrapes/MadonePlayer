@@ -1,15 +1,17 @@
+mod window;
+
 use std::{
     error::Error,
-    rc::Rc,
     time::{Duration, Instant},
 };
 
-use renderer::{FrameStatus, Renderer};
+use renderer::FrameStatus;
+use window::PlayerWindow;
 use winit::{
     application::ApplicationHandler,
-    event::{StartCause, WindowEvent},
+    event::{ElementState, MouseButton, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    window::{Window, WindowId},
+    window::WindowId,
 };
 
 /// Run the native player window and event loop on the main thread.
@@ -22,17 +24,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
 #[derive(Default)]
 struct Player {
-    renderer: Option<Renderer<Rc<Window>>>,
+    window: Option<PlayerWindow>,
     occluded: bool,
     error: Option<Box<dyn Error>>,
 }
 
 impl Player {
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Box<dyn Error>> {
-        if self.renderer.is_none() {
-            let attributes = Window::default_attributes().with_title("Madone Player");
-            let window = event_loop.create_window(attributes)?;
-            self.renderer = Some(Renderer::new(Rc::new(window))?);
+        if self.window.is_none() {
+            self.window = Some(PlayerWindow::new(event_loop)?);
         }
         self.occluded = false;
         self.request_redraw();
@@ -40,10 +40,10 @@ impl Player {
     }
 
     fn request_redraw(&self) {
-        if let Some(renderer) = &self.renderer
+        if let Some(window) = &self.window
             && !self.occluded
         {
-            renderer.window().request_redraw();
+            window.native().request_redraw();
         }
     }
 
@@ -63,8 +63,8 @@ impl ApplicationHandler for Player {
     fn suspended(&mut self, event_loop: &ActiveEventLoop) {
         self.occluded = true;
         event_loop.set_control_flow(ControlFlow::Wait);
-        if let Some(renderer) = &mut self.renderer {
-            renderer.suspend();
+        if let Some(window) = &mut self.window {
+            window.suspend();
         }
     }
 
@@ -76,10 +76,10 @@ impl ApplicationHandler for Player {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        let Some(renderer) = self.renderer.as_mut() else {
+        let Some(window) = self.window.as_mut() else {
             return;
         };
-        if renderer.window().id() != id {
+        if window.native().id() != id {
             return;
         }
         match event {
@@ -91,22 +91,41 @@ impl ApplicationHandler for Player {
             }
             WindowEvent::Resized(size) if size.width == 0 || size.height == 0 => {
                 event_loop.set_control_flow(ControlFlow::Wait);
-                renderer.suspend();
+                window.suspend();
             }
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                 self.request_redraw()
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                if window.pointer_moved(Some(position)) {
+                    self.request_redraw();
+                }
+            }
+            WindowEvent::CursorLeft { .. } => {
+                if window.pointer_moved(None) {
+                    self.request_redraw();
+                }
+            }
+            WindowEvent::MouseInput {
+                button: MouseButton::Left,
+                state,
+                ..
+            } => {
+                window.pointer_button(state == ElementState::Pressed, event_loop);
+                self.request_redraw();
+            }
+            WindowEvent::Focused(false) => {
+                window.cancel_press();
+                self.request_redraw();
+            }
             WindowEvent::RedrawRequested if !self.occluded => {
                 event_loop.set_control_flow(ControlFlow::Wait);
-                let window = Rc::clone(renderer.window());
-                // Wayland waits for a compositor callback after this notification. Issue it
-                // only for an acquired frame, never on timeout or while minimized.
-                match renderer.render(window.inner_size().into(), |_| window.pre_present_notify()) {
+                match window.draw() {
                     Ok(FrameStatus::Presented | FrameStatus::Suspended) => {}
                     Ok(FrameStatus::Retry) => event_loop.set_control_flow(ControlFlow::WaitUntil(
                         Instant::now() + Duration::from_millis(8),
                     )),
-                    Err(error) => self.fail(event_loop, error.into()),
+                    Err(error) => self.fail(event_loop, error),
                 }
             }
             _ => {}
@@ -114,6 +133,6 @@ impl ApplicationHandler for Player {
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        self.renderer.take();
+        self.window.take();
     }
 }

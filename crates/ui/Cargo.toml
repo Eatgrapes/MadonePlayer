@@ -1,0 +1,13 @@
+[package]
+name = "ui"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ferraqua-icons = "1"
+skia-safe.workspace = true
+
+# Match the prebuilt GNU/LLVM archive when building the UI crate on its own.
+[target.'cfg(all(windows, target_abi = "llvm"))'.dependencies]
+skia-safe = { workspace = true, features = ["graphite", "vulkan", "textlayout", "embed-icudtl"] }
