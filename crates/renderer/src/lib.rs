@@ -1,22 +1,16 @@
-//! Native Graphite rendering for a window owned by the caller's event loop.
+//! Native Graphite/Vulkan rendering for a window owned by the caller's event loop.
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+compile_error!("renderer supports Windows and Linux");
 
 mod graphite;
 mod images;
-#[cfg(target_os = "macos")]
-mod metal;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 mod vulkan;
-
-#[cfg(target_os = "macos")]
-use metal::Backend;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-use vulkan::Backend;
-#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
-compile_error!("renderer supports Windows, Linux, and macOS");
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 pub use skia_safe as skia;
 use thiserror::Error;
+use vulkan::Backend;
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -28,10 +22,8 @@ pub enum Error {
     Graphite(&'static str),
     #[error("Graphite rejected the recording ({0:?})")]
     Recording(skia::gpu::graphite::InsertStatus),
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
     #[error("Vulkan loader unavailable: {0}")]
     Loader(#[from] ash::LoadingError),
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
     #[error("Vulkan error: {0:?}")]
     Vulkan(#[from] ash::vk::Result),
 }
