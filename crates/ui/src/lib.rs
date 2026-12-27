@@ -11,9 +11,10 @@ use components::{
     toolbar::Toolbar,
 };
 use motion::Motion;
-use skia_safe::{Canvas, IRect, Point};
+use skia_safe::{Canvas, FontMgr, IRect, Point};
 
 pub use components::sidebar::Page;
+pub use components::toolbar::SearchInput;
 pub use drawing::WINDOW_RADIUS;
 
 const SIDEBAR_EXTENT: f32 = INSET + WIDTH + drawing::Glass::OUTSET;
@@ -31,6 +32,10 @@ enum Target {
     Window(WindowAction),
     Toggle,
     Link(Page),
+    Back,
+    Forward,
+    Search,
+    ClearSearch,
 }
 
 impl Target {
@@ -55,9 +60,10 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(height: f32) -> Result<Self, &'static str> {
+        let manager = FontMgr::default();
         Ok(Self {
-            sidebar: Sidebar::new(height)?,
-            toolbar: Toolbar::new(),
+            sidebar: Sidebar::new(&manager, height)?,
+            toolbar: Toolbar::new(manager)?,
             open: Motion::at(1.0),
             height,
             maximized: false,
@@ -84,16 +90,23 @@ impl Ui {
         (self.open.value - 1.0) * SIDEBAR_EXTENT
     }
 
-    /// All animated content currently lives in the sidebar and its shadow.
     pub fn animation_bounds(&self, scale: f32) -> IRect {
-        IRect::from_wh(
-            (SIDEBAR_EXTENT * scale).ceil() as i32,
-            (self.height * scale).ceil() as i32,
+        let mut bounds = self.toolbar.redraw_bounds(self.open.active());
+        if self.open.active() || (self.open.value > 0.0 && self.sidebar.animating()) {
+            bounds.left = 0.0;
+            bounds.right = bounds.right.max(SIDEBAR_EXTENT);
+            bounds.bottom = self.height;
+        }
+        IRect::new(
+            (bounds.left * scale).floor() as i32,
+            0,
+            (bounds.right * scale).ceil() as i32,
+            (bounds.bottom * scale).ceil() as i32,
         )
     }
 
     fn hit_test(&self, mut point: Point) -> Option<Target> {
-        if let Some(target) = Toolbar::hit_test(point, self.open.value) {
+        if let Some(target) = self.toolbar.hit_test(point, self.open.value) {
             return Some(target);
         }
         point.x -= self.offset();
@@ -116,16 +129,55 @@ impl Ui {
     /// Returns whether the change in hover state needs a frame.
     pub fn pointer_moved(&mut self, point: Option<(f32, f32)>, now: Instant) -> bool {
         self.pointer = point.map(Point::from);
+        if self.pressed == Some(Target::Search)
+            && let Some(point) = self.pointer
+        {
+            self.toolbar.search.point(point.x, true, now);
+            self.update_hover(now);
+            return true;
+        }
         self.update_hover(now)
     }
 
     pub fn cancel_press(&mut self, now: Instant) {
         self.pressed = None;
+        self.toolbar.search.blur(now);
         self.pointer_moved(None, now);
+    }
+
+    pub fn over_text(&self) -> bool {
+        self.hovered == Some(Target::Search)
+    }
+
+    pub fn search_query(&self) -> &str {
+        self.toolbar.search.query()
+    }
+
+    pub fn search_caret(&self) -> Option<(f32, f32)> {
+        self.toolbar.search.caret_position()
+    }
+
+    pub fn search_input(&mut self, input: SearchInput<'_>, now: Instant) -> bool {
+        let changed = self.toolbar.search.input(input, now);
+        if changed {
+            self.update_hover(now);
+        }
+        changed
+    }
+
+    pub fn next_redraw(&self) -> Option<Instant> {
+        self.toolbar.search.next_redraw()
     }
 
     pub fn pointer_button(&mut self, down: bool, now: Instant) -> Option<WindowAction> {
         if down {
+            match (self.hovered, self.pointer) {
+                (Some(Target::Search), Some(point)) => {
+                    self.toolbar.search.point(point.x, false, now)
+                }
+                (Some(Target::ClearSearch), _) => {}
+                _ => self.toolbar.search.blur(now),
+            }
             if self.hovered == Some(Target::Window(WindowAction::Drag)) {
                 return Some(WindowAction::Drag);
             }
@@ -139,7 +191,20 @@ impl Ui {
         match pressed {
             Target::Window(action) => return Some(action),
             Target::Toggle => self.open.to(1.0 - self.open.target, now, 0.30),
-            Target::Link(page) => self.sidebar.select(page, now),
+            Target::Link(_) | Target::Back | Target::Forward => {
+                if let Some(page) = self
+                    .toolbar
+                    .navigation
+                    .follow(pressed, self.selected(), now)
+                {
+                    self.sidebar.select(page, pressed.page(), now);
+                }
+            }
+            Target::ClearSearch => {
+                self.toolbar.search.clear(now);
+                self.update_hover(now);
+            }
+            Target::Search => {}
         }
         None
     }
@@ -150,7 +215,9 @@ impl Ui {
     pub fn draw(&mut self, canvas: &Canvas, now: Instant) -> bool {
         let old_open = self.open.value;
         let mut moving = self.open.advance(now);
-        if old_open != self.open.value {
+        let width =
+            canvas.base_layer_size().width as f32 / canvas.local_to_device_as_3x3().scale_x();
+        if self.toolbar.layout(width, self.open.value) || old_open != self.open.value {
             self.update_hover(now);
         }
         let pressed = self.pressed.filter(|target| Some(*target) == self.hovered);

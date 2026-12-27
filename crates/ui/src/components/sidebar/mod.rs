@@ -23,10 +23,9 @@ pub(crate) struct Sidebar {
 }
 
 impl Sidebar {
-    pub fn new(height: f32) -> Result<Self, &'static str> {
-        let manager = FontMgr::default();
-        let regular = font(&manager, Weight::NORMAL, 14.0)?;
-        let heading = font(&manager, Weight::SEMI_BOLD, 12.0)?;
+    pub fn new(manager: &FontMgr, height: f32) -> Result<Self, &'static str> {
+        let regular = font(manager, Weight::NORMAL, 14.0)?;
+        let heading = font(manager, Weight::SEMI_BOLD, 12.0)?;
         let selected = Page::Home;
         let rows = SIDEBAR
             .iter()
@@ -97,11 +96,13 @@ impl Sidebar {
         }
     }
 
-    pub fn select(&mut self, page: Page, now: Instant) {
-        if page != self.selected {
-            self.selected = page;
-            self.hover(Some(page), now);
-        }
+    pub fn select(&mut self, page: Page, hovered: Option<Page>, now: Instant) {
+        self.selected = page;
+        self.hover(hovered, now);
+    }
+
+    pub fn animating(&self) -> bool {
+        self.rows.iter().any(Row::animating)
     }
 
     pub fn draw(&mut self, canvas: &Canvas, open: f32, now: Instant) -> bool {

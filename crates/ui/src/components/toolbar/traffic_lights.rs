@@ -46,6 +46,10 @@ impl TrafficLights {
         self.hover.to(if active { 1.0 } else { 0.0 }, now, 0.092);
     }
 
+    pub fn animating(&self) -> bool {
+        self.hover.active()
+    }
+
     pub fn draw(&mut self, canvas: &Canvas, pressed: Option<Target>, now: Instant) -> bool {
         let moving = self.hover.advance(now);
         for (x, color, action) in LIGHTS {

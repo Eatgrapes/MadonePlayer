@@ -26,7 +26,7 @@ impl Row {
                 let size = match page {
                     Page::FavoriteSongs => 10.5,
                     Page::Genres => 20.0,
-                    Page::Search | Page::Songs => 17.5,
+                    Page::Songs => 17.5,
                     _ => 18.5,
                 };
                 (
@@ -66,6 +66,10 @@ impl Row {
 
     pub fn advance(&mut self, now: Instant) -> bool {
         self.highlight.advance(now)
+    }
+
+    pub fn animating(&self) -> bool {
+        self.highlight.active()
     }
 
     pub fn draw(&mut self, canvas: &Canvas, opacity: f32) {

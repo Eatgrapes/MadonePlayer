@@ -10,6 +10,10 @@ pub(crate) struct Motion {
 }
 
 impl Motion {
+    pub fn active(&self) -> bool {
+        self.started.is_some()
+    }
+
     pub fn at(value: f32) -> Self {
         Self {
             value,

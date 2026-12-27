@@ -11,6 +11,7 @@ use winit::{
     application::ApplicationHandler,
     event::{ElementState, MouseButton, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
+    keyboard::ModifiersState,
     window::WindowId,
 };
 
@@ -25,6 +26,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 #[derive(Default)]
 struct Player {
     window: Option<PlayerWindow>,
+    modifiers: ModifiersState,
     occluded: bool,
     error: Option<Box<dyn Error>>,
 }
@@ -114,14 +116,35 @@ impl ApplicationHandler for Player {
                 window.pointer_button(state == ElementState::Pressed, event_loop);
                 self.request_redraw();
             }
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if event.state.is_pressed() => {
+                if window.keyboard(&event, self.modifiers) {
+                    self.request_redraw();
+                }
+            }
+            WindowEvent::Ime(event) => {
+                if window.ime(event) {
+                    self.request_redraw();
+                }
+            }
             WindowEvent::Focused(false) => {
+                self.modifiers = ModifiersState::empty();
                 window.cancel_press();
                 self.request_redraw();
             }
             WindowEvent::RedrawRequested if !self.occluded => {
                 event_loop.set_control_flow(ControlFlow::Wait);
                 match window.draw() {
-                    Ok(FrameStatus::Presented | FrameStatus::Suspended) => {}
+                    Ok(FrameStatus::Presented) => {
+                        if let Some(deadline) = window.next_redraw() {
+                            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+                        }
+                    }
+                    Ok(FrameStatus::Suspended) => {}
                     Ok(FrameStatus::Retry) => event_loop.set_control_flow(ControlFlow::WaitUntil(
                         Instant::now() + Duration::from_millis(8),
                     )),

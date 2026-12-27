@@ -35,7 +35,7 @@ pub(crate) fn font(manager: &FontMgr, weight: Weight, size: f32) -> Result<Font,
         .iter()
         .find_map(|name| manager.match_family_style(name, style))
         .or_else(|| manager.legacy_make_typeface(None, style))
-        .ok_or("No system font available for the sidebar")?;
+        .ok_or("No system UI font available")?;
     let mut font = Font::new(face, size);
     font.set_baseline_snap(true)
         .set_subpixel(true)

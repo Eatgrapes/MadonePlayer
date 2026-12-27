@@ -1,3 +1,4 @@
+mod input;
 #[cfg(windows)]
 mod region;
 
@@ -15,6 +16,8 @@ pub(super) struct PlayerWindow {
     renderer: Renderer<Rc<Window>>,
     ui: Ui,
     resize_edge: Option<ResizeDirection>,
+    cursor: CursorIcon,
+    ime_position: Option<(f32, f32)>,
     last_layout: Option<(PhysicalSize<u32>, f64, bool)>,
 }
 
@@ -36,6 +39,8 @@ impl PlayerWindow {
             renderer: Renderer::new(Rc::new(window))?,
             ui: Ui::new(height)?,
             resize_edge: None,
+            cursor: CursorIcon::Default,
+            ime_position: None,
             last_layout: None,
         })
     }
@@ -52,6 +57,11 @@ impl PlayerWindow {
 
     pub fn cancel_press(&mut self) {
         self.ui.cancel_press(Instant::now());
+        self.sync_input();
+    }
+
+    pub fn next_redraw(&self) -> Option<Instant> {
+        self.ui.next_redraw()
     }
 
     pub fn pointer_moved(&mut self, position: Option<PhysicalPosition<f64>>) -> bool {
@@ -61,12 +71,11 @@ impl PlayerWindow {
         let edge = point
             .and_then(|pos| resize_edge(pos, window.inner_size().to_logical(scale)))
             .filter(|_| !window.is_maximized());
-        if self.resize_edge != edge {
-            window.set_cursor(edge.map(CursorIcon::from).unwrap_or_default());
-            self.resize_edge = edge;
-        }
+        self.resize_edge = edge;
         let point = point.filter(|_| edge.is_none()).map(|p| (p.x, p.y));
-        self.ui.pointer_moved(point, Instant::now())
+        let changed = self.ui.pointer_moved(point, Instant::now());
+        self.sync_input();
+        changed
     }
 
     pub fn pointer_button(&mut self, down: bool, event_loop: &ActiveEventLoop) {
@@ -74,9 +83,9 @@ impl PlayerWindow {
             let _ = self.native().drag_resize_window(edge);
             return;
         }
-        let Some(action) = self.ui.pointer_button(down, Instant::now()) else {
-            return;
-        };
+        let action = self.ui.pointer_button(down, Instant::now());
+        self.sync_input();
+        let Some(action) = action else { return };
         let window = self.native();
         match action {
             WindowAction::Close => event_loop.exit(),
@@ -112,6 +121,7 @@ impl PlayerWindow {
         })?;
         if status == FrameStatus::Presented {
             self.last_layout = Some(layout);
+            self.sync_input();
             if animate {
                 window.request_redraw();
             }

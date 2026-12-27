@@ -1,33 +1,64 @@
+mod navigation;
+mod search;
 mod traffic_lights;
 
 use std::time::Instant;
 
 use ferraqua_icons::icons;
-use skia_safe::{Canvas, Point};
+use skia_safe::{Canvas, Contains, FontMgr, Point, Rect};
 
 use super::sidebar::{INSET, WIDTH};
 use crate::{
-    Target, WindowAction,
-    drawing::{Symbol, white},
+    Target, WINDOW_RADIUS, WindowAction,
+    drawing::{Symbol, fill, white},
     motion::Motion,
 };
+use navigation::Navigation;
+use search::Search;
+pub use search::SearchInput;
 use traffic_lights::TrafficLights;
 
 const Y: f32 = 30.0;
+const HEADER_HEIGHT: f32 = 52.0;
+const NAV_WIDTH: f32 = 60.0;
+const SEARCH_WIDTH: f32 = 260.0;
+
+fn capsule(canvas: &Canvas, bounds: Rect, emphasis: f32) {
+    let radius = bounds.height() * 0.5;
+    let pixel = 1.0 / canvas.local_to_device_as_3x3().scale_x();
+    let shadow = bounds.with_offset((0.0, 2.0));
+    canvas.draw_round_rect(shadow, radius, radius, &fill(0x54000000));
+    canvas.draw_round_rect(bounds, radius, radius, &fill(0xff222222));
+    let mut rim = white(0.14 + 0.27 * emphasis);
+    rim.set_stroke(true).set_stroke_width(pixel);
+    let inset = pixel * 0.5;
+    canvas.draw_round_rect(
+        bounds.with_inset((inset, inset)),
+        radius - inset,
+        radius - inset,
+        &rim,
+    );
+}
 
 pub(crate) struct Toolbar {
     lights: TrafficLights,
     toggle: Symbol,
     toggle_hover: Motion,
+    width: f32,
+    pub navigation: Navigation,
+    pub search: Search,
 }
 
 impl Toolbar {
-    pub fn new() -> Self {
-        Self {
+    pub fn new(manager: FontMgr) -> Result<Self, &'static str> {
+        Ok(Self {
             lights: TrafficLights::new(),
             toggle: Symbol::new(icons::SIDEBAR_LEFT, 19.5),
             toggle_hover: Motion::default(),
-        }
+            width: 0.0,
+            navigation: Navigation::new(),
+            search: Search::new(manager)?,
+        })
     }
 
     fn toggle_x(open: f32) -> f32 {
@@ -35,14 +66,75 @@ impl Toolbar {
         collapsed + (INSET + WIDTH - 24.0 - collapsed) * open
     }
 
-    pub fn hit_test(point: Point, open: f32) -> Option<Target> {
+    fn navigation_bounds(open: f32) -> Rect {
+        let left = 136.0 + (INSET + WIDTH + 14.0 - 136.0) * open;
+        Rect::from_xywh(left, Y - 14.0, NAV_WIDTH, 28.0)
+    }
+
+    fn search_bounds(width: f32, open: f32) -> Rect {
+        let left = ((width - SEARCH_WIDTH) * 0.5).max(Self::navigation_bounds(open).right + 14.0);
+        let available = (width - left - 16.0).clamp(0.0, SEARCH_WIDTH);
+        Rect::from_xywh(left, Y - 18.0, available, 36.0)
+    }
+
+    pub fn layout(&mut self, width: f32, open: f32) -> bool {
+        let resized = self.width != width;
+        self.width = width;
+        self.search.bounds = Self::search_bounds(width, open);
+        resized
+    }
+
+    pub fn redraw_bounds(&self, sliding: bool) -> Rect {
+        let mut bounds = Rect::new(
+            18.0,
+            0.0,
+            Self::navigation_bounds(1.0).right + 4.0,
+            HEADER_HEIGHT,
+        );
+        let expanded = Self::search_bounds(self.width, 1.0);
+        if self.search.focused()
+            && !sliding
+            && !self.toggle_hover.active()
+            && !self.lights.animating()
+            && !self.navigation.animating()
+        {
+            bounds.left = self.search.bounds.left - 4.0;
+        }
+        // In compact windows the controls span the title bar. Keep the rounded
+        // corners in the same clip as the full frame to preserve edge coverage.
+        if expanded.right + 4.0 >= self.width - WINDOW_RADIUS {
+            bounds.right = self.width;
+        } else if self.search.needs_redraw()
+            || (sliding && expanded != Self::search_bounds(self.width, 0.0))
+        {
+            bounds.right = if sliding {
+                expanded.right
+            } else {
+                self.search.bounds.right
+            } + 4.0;
+        }
+        bounds
+    }
+
+    pub fn hit_test(&self, point: Point, open: f32) -> Option<Target> {
         if let Some(action) = TrafficLights::hit_test(point) {
             return Some(Target::Window(action));
         }
         if (point.x - Self::toggle_x(open)).abs() <= 17.0 && (point.y - Y).abs() <= 17.0 {
             return Some(Target::Toggle);
         }
-        (point.y < 52.0).then_some(Target::Window(WindowAction::Drag))
+        let nav = Self::navigation_bounds(open);
+        if nav.contains(point) {
+            return Some(if point.x < nav.center_x() {
+                Target::Back
+            } else {
+                Target::Forward
+            });
+        }
+        if self.search.bounds.contains(point) {
+            return Some(self.search.hit_test(point));
+        }
+        (point.y < HEADER_HEIGHT).then_some(Target::Window(WindowAction::Drag))
     }
 
     pub fn hover(&mut self, hovered: Option<Target>, now: Instant) {
@@ -52,6 +144,8 @@ impl Toolbar {
         let toggle = hovered == Some(Target::Toggle);
         self.toggle_hover
             .to(if toggle { 1.0 } else { 0.0 }, now, 0.13);
+        self.navigation.hover(hovered, now);
+        self.search.hover(hovered, now);
     }
 
     pub fn draw(
@@ -70,6 +164,10 @@ impl Toolbar {
         }
         self.toggle
             .draw(canvas, center, &white(0.74 + 0.24 * hover));
+        moving |= self
+            .navigation
+            .draw(canvas, Self::navigation_bounds(open), now);
+        moving |= self.search.draw(canvas, now);
         moving
     }
 }
