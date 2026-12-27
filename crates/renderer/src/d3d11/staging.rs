@@ -50,8 +50,12 @@ impl Staging {
         area: IRect,
     ) -> Result<(), Error> {
         assert!(area.height() > 0 && area.height() as u32 <= self.height);
-        for left in (area.left..area.right).step_by(STRIP_WIDTH as usize) {
-            let width = STRIP_WIDTH.min(area.right - left);
+        // Keep the same raster origin as a full frame. Moving a strip boundary
+        // between frames changes Skia's antialiasing on fractional DPI scales.
+        let first = area.left / STRIP_WIDTH * STRIP_WIDTH;
+        for strip in (first..area.right).step_by(STRIP_WIDTH as usize) {
+            let left = area.left.max(strip);
+            let width = STRIP_WIDTH.min(area.right - strip);
             let height = area.height();
             let info = ImageInfo::new(
                 (width, height),
@@ -76,10 +80,11 @@ impl Staging {
                 };
                 let canvas = Canvas::from_raster_direct(&info, pixels, pitch, None)
                     .ok_or(Error::Unavailable("could not wrap the Direct3D texture"))?;
-                canvas.translate((-(left as f32), -(area.top as f32)));
+                canvas.translate((-(strip as f32), -(area.top as f32)));
                 scene.playback(&canvas);
             }
             let source = D3D11_BOX {
+                left: (left - strip) as u32,
                 right: width as u32,
                 bottom: height as u32,
                 back: 1,
