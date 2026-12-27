@@ -45,6 +45,7 @@ impl Backend {
     pub fn render(
         &mut self,
         size: (u32, u32),
+        _damage: Option<skia_safe::IRect>,
         draw: impl FnOnce(&Canvas),
     ) -> Result<FrameStatus, Error> {
         if self

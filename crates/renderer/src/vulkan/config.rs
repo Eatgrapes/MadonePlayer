@@ -119,9 +119,9 @@ pub(super) fn composite_alpha(
 ) -> Result<vk::CompositeAlphaFlagsKHR, Error> {
     use vk::CompositeAlphaFlagsKHR as Alpha;
     [
-        Alpha::OPAQUE,
-        Alpha::INHERIT,
         Alpha::PRE_MULTIPLIED,
+        Alpha::INHERIT,
+        Alpha::OPAQUE,
         Alpha::POST_MULTIPLIED,
     ]
     .into_iter()

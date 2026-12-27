@@ -2,9 +2,6 @@ use skia_safe::{Canvas, Color, Surface, canvas::AutoCanvasRestore, gpu::graphite
 
 use crate::{Error, images::ImageProvider};
 
-#[cfg(target_os = "windows")]
-static ICU: std::sync::Once = std::sync::Once::new();
-
 pub(crate) struct Graphics {
     pub recorder: Recorder,
     pub context: Context,
@@ -12,9 +9,6 @@ pub(crate) struct Graphics {
 
 impl Graphics {
     pub fn new(mut context: Context) -> Result<Self, Error> {
-        #[cfg(target_os = "windows")]
-        ICU.call_once(skia_safe::icu::init);
-
         let mut options = RecorderOptions::default();
         options.set_image_provider(ImageProvider::default());
         let recorder = context

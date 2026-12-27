@@ -10,7 +10,7 @@ publish = false
 git = "https://github.com/Eatgrapes/rust-skia.git"
 rev = "4c314b33ee2130fc6dff378d5d817a83829865c5"
 default-features = false
-features = ["binary-cache", "graphite", "textlayout", "embed-icudtl"]
+features = ["binary-cache"]
 
 [package]
 name = "madone-player"
