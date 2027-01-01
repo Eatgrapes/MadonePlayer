@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use ui::SearchInput;
+use ui::{SearchInput, WindowAction};
 use winit::{
     dpi::{LogicalPosition, LogicalSize},
     event::{Ime, KeyEvent},
@@ -8,10 +8,26 @@ use winit::{
     window::CursorIcon,
 };
 
-use super::PlayerWindow;
+use super::{AppWindow, View};
 
-impl PlayerWindow {
-    pub(crate) fn keyboard(&mut self, event: &KeyEvent, modifiers: ModifiersState) -> bool {
+impl AppWindow {
+    pub(crate) fn keyboard(
+        &mut self,
+        event: &KeyEvent,
+        modifiers: ModifiersState,
+    ) -> Option<WindowAction> {
+        let ui = match &mut self.view {
+            View::Player(ui) => ui,
+            View::Settings(ui) => {
+                if event.logical_key == Key::Named(NamedKey::Escape) {
+                    if !ui.dismiss_menu(Instant::now()) {
+                        return Some(WindowAction::Close);
+                    }
+                    self.request_redraw();
+                }
+                return None;
+            }
+        };
         let input = match event.logical_key.as_ref() {
             Key::Named(NamedKey::Backspace) => SearchInput::Backspace,
             Key::Named(NamedKey::Delete) => SearchInput::Delete,
@@ -22,16 +38,19 @@ impl PlayerWindow {
             Key::Named(NamedKey::Escape) => SearchInput::Escape,
             Key::Named(NamedKey::Enter) => SearchInput::Enter,
             Key::Character("a" | "A") if modifiers.control_key() => SearchInput::SelectAll,
-            _ if modifiers.control_key() || modifiers.super_key() => return false,
-            _ => match event.text.as_deref() {
-                Some(text) => SearchInput::Text(text),
-                None => return false,
-            },
+            _ if modifiers.control_key() || modifiers.super_key() => return None,
+            _ => SearchInput::Text(event.text.as_deref()?),
         };
-        self.ui.search_input(input, Instant::now())
+        if ui.search_input(input, Instant::now()) {
+            self.request_redraw();
+        }
+        None
     }
 
     pub(crate) fn ime(&mut self, event: Ime) -> bool {
+        let View::Player(ui) = &mut self.view else {
+            return false;
+        };
         let input = match &event {
             Ime::Commit(text) => SearchInput::Text(text),
             Ime::Preedit(text, cursor) => {
@@ -40,20 +59,23 @@ impl PlayerWindow {
             Ime::Disabled => SearchInput::Preedit("", None),
             Ime::Enabled => return false,
         };
-        self.ui.search_input(input, Instant::now())
+        ui.search_input(input, Instant::now())
     }
 
     pub(super) fn sync_input(&mut self) {
+        let (over_text, caret) = match &self.view {
+            View::Player(ui) => (ui.over_text(), ui.search_caret()),
+            View::Settings(_) => (false, None),
+        };
         let cursor = match self.resize_edge {
             Some(edge) => CursorIcon::from(edge),
-            None if self.ui.over_text() => CursorIcon::Text,
+            None if over_text => CursorIcon::Text,
             None => CursorIcon::Default,
         };
         if self.cursor != cursor {
             self.native().set_cursor(cursor);
             self.cursor = cursor;
         }
-        let caret = self.ui.search_caret();
         if self.ime_position != caret {
             if self.ime_position.is_some() != caret.is_some() {
                 self.native().set_ime_allowed(caret.is_some());

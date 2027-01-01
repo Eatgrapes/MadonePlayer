@@ -1,4 +1,5 @@
 mod glass;
+mod palette;
 mod symbol;
 mod window;
 
@@ -9,6 +10,7 @@ use skia_safe::{
 };
 
 pub(crate) use glass::Glass;
+pub(crate) use palette::Palette;
 pub(crate) use symbol::Symbol;
 pub use window::WINDOW_RADIUS;
 pub(crate) use window::window;
@@ -41,5 +43,29 @@ pub(crate) fn font(manager: &FontMgr, weight: Weight, size: f32) -> Result<Font,
         .set_subpixel(true)
         .set_edging(Edging::AntiAlias)
         .set_hinting(FontHinting::Normal);
+    Ok(font)
+}
+
+pub(crate) fn localized_font(
+    manager: &FontMgr,
+    language: crate::Language,
+    weight: Weight,
+    size: f32,
+) -> Result<Font, &'static str> {
+    let mut font = font(manager, weight, size)?;
+    if language == crate::Language::Chinese && font.unichar_to_glyph('音' as i32) == 0 {
+        let style = FontStyle::new(weight, Width::NORMAL, Slant::Upright);
+        #[cfg(windows)]
+        let families = ["Microsoft YaHei UI", "Microsoft YaHei"];
+        #[cfg(target_os = "linux")]
+        let families = ["Noto Sans CJK SC", "Source Han Sans SC"];
+        if let Some(face) = families
+            .iter()
+            .find_map(|name| manager.match_family_style(name, style))
+            .or_else(|| manager.match_family_style_character("", style, &["zh-Hans"], '音' as i32))
+        {
+            font.set_typeface(face);
+        }
+    }
     Ok(font)
 }

@@ -6,7 +6,7 @@ use skia_safe::{Canvas, Point, Rect};
 use super::{Y, capsule};
 use crate::{
     Page, Target,
-    drawing::{Symbol, white},
+    drawing::{Palette, Symbol},
     motion::Motion,
 };
 
@@ -36,15 +36,15 @@ impl Arrow {
         self.emphasis.to(strength, now, 0.14);
     }
 
-    fn draw(&mut self, canvas: &Canvas, x: f32, now: Instant) -> bool {
+    fn draw(&mut self, canvas: &Canvas, x: f32, palette: Palette, now: Instant) -> bool {
         let moving = self.emphasis.advance(now);
         let center = Point::new(x, Y);
         let strength = self.emphasis.value;
         if strength > 0.65 {
-            canvas.draw_circle(center, 11.5, &white((strength - 0.65) * 0.24));
+            canvas.draw_circle(center, 11.5, &palette.ink((strength - 0.65) * 0.24));
         }
         self.icon
-            .draw(canvas, center, &white(0.24 + 0.72 * strength));
+            .draw(canvas, center, &palette.ink(0.24 + 0.72 * strength));
         moving
     }
 }
@@ -94,14 +94,14 @@ impl Navigation {
         self.back.emphasis.active() || self.forward.emphasis.active()
     }
 
-    pub fn draw(&mut self, canvas: &Canvas, bounds: Rect, now: Instant) -> bool {
-        capsule(canvas, bounds, 0.0, 1.0);
+    pub fn draw(&mut self, canvas: &Canvas, bounds: Rect, palette: Palette, now: Instant) -> bool {
+        capsule(canvas, bounds, 0.0, 1.0, palette);
         let x = bounds.center_x();
         let pixel = 1.0 / canvas.local_to_device_as_3x3().scale_x();
         let divider = Rect::from_xywh((x / pixel).floor() * pixel, Y - 6.0, pixel, 12.0);
-        canvas.draw_rect(divider, &white(0.11));
-        let back = self.back.draw(canvas, x - 15.0, now);
-        let forward = self.forward.draw(canvas, x + 15.0, now);
+        canvas.draw_rect(divider, &palette.ink(0.11));
+        let back = self.back.draw(canvas, x - 15.0, palette, now);
+        let forward = self.forward.draw(canvas, x + 15.0, palette, now);
         back || forward
     }
 }

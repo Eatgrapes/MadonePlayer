@@ -5,7 +5,10 @@ use std::time::Instant;
 
 use skia_safe::{Canvas, Contains, FontMgr, Point, Rect, font_style::Weight};
 
-use crate::drawing::{Glass, font};
+use crate::{
+    Preferences,
+    drawing::{Glass, Palette, localized_font},
+};
 use row::Row;
 pub use view::Page;
 use view::{Element, SIDEBAR};
@@ -23,17 +26,21 @@ pub(crate) struct Sidebar {
 }
 
 impl Sidebar {
-    pub fn new(manager: &FontMgr, height: f32) -> Result<Self, &'static str> {
-        let regular = font(manager, Weight::NORMAL, 14.0)?;
-        let heading = font(manager, Weight::SEMI_BOLD, 12.0)?;
-        let selected = Page::Home;
+    pub fn new(
+        manager: &FontMgr,
+        height: f32,
+        selected: Page,
+        prefs: Preferences,
+    ) -> Result<Self, &'static str> {
+        let regular = localized_font(manager, prefs.language, Weight::NORMAL, 14.0)?;
+        let heading = localized_font(manager, prefs.language, Weight::SEMI_BOLD, 12.0)?;
         let rows = SIDEBAR
             .iter()
-            .map(|element| Row::new(element, &regular, &heading, selected))
+            .map(|element| Row::new(element, &regular, &heading, selected, prefs.language))
             .collect();
         let mut sidebar = Self {
             rows,
-            glass: Glass::new(Self::bounds(height)),
+            glass: Glass::new(Self::bounds(height), prefs.into()),
             selected,
         };
         sidebar.layout(height);
@@ -44,8 +51,8 @@ impl Sidebar {
         Rect::from_xywh(INSET, INSET, WIDTH, height - 2.0 * INSET)
     }
 
-    pub fn resize(&mut self, height: f32) {
-        self.glass = Glass::new(Self::bounds(height));
+    pub fn resize(&mut self, height: f32, palette: Palette) {
+        self.glass = Glass::new(Self::bounds(height), palette);
         self.layout(height);
     }
 
@@ -105,14 +112,14 @@ impl Sidebar {
         self.rows.iter().any(Row::animating)
     }
 
-    pub fn draw(&mut self, canvas: &Canvas, open: f32, now: Instant) -> bool {
+    pub fn draw(&mut self, canvas: &Canvas, open: f32, palette: Palette, now: Instant) -> bool {
         let mut moving = false;
         self.glass.draw(canvas);
         let opacity = Self::opacity(open);
         for row in &mut self.rows {
             moving |= row.advance(now);
             if opacity > 0.0 {
-                row.draw(canvas, opacity);
+                row.draw(canvas, opacity, palette);
             }
         }
         moving

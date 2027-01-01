@@ -11,8 +11,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Y, capsule};
 use crate::{
-    Target,
-    drawing::{Symbol, font, white},
+    Language, Target,
+    drawing::{Palette, Symbol, font, localized_font},
+    i18n::Label,
     motion::Motion,
 };
 use line::Line;
@@ -53,14 +54,14 @@ pub(crate) struct Search {
 }
 
 impl Search {
-    pub fn new(manager: FontMgr) -> Result<Self, &'static str> {
+    pub fn new(manager: FontMgr, language: Language) -> Result<Self, &'static str> {
         let mut font = font(&manager, Weight::NORMAL, 13.0)?;
         font.set_linear_metrics(true);
         Ok(Self {
             bounds: Rect::default(),
             icon: Symbol::new(icons::SEARCH, 17.0),
             clear: Symbol::new(icons::XMARK_CIRCLE_FILL, 16.0),
-            placeholder: TextBlob::from_str("Search", &font),
+            placeholder: Self::placeholder(&manager, language)?,
             line: Line::new(manager, font),
             query: String::new(),
             caret: 0,
@@ -77,6 +78,23 @@ impl Search {
 
     pub fn query(&self) -> &str {
         &self.query
+    }
+
+    fn placeholder(
+        manager: &FontMgr,
+        language: Language,
+    ) -> Result<Option<TextBlob>, &'static str> {
+        let font = localized_font(manager, language, Weight::NORMAL, 13.0)?;
+        Ok(TextBlob::from_str(language.text(Label::Search), &font))
+    }
+
+    pub fn set_language(
+        &mut self,
+        manager: &FontMgr,
+        language: Language,
+    ) -> Result<(), &'static str> {
+        self.placeholder = Self::placeholder(manager, language)?;
+        Ok(())
     }
 
     pub fn set_active(&mut self, active: bool, now: Instant) {
@@ -141,11 +159,12 @@ impl Search {
 
     fn reset_blink(&mut self, now: Instant) {
         let composing = !self.preedit.is_empty();
-        self.caret_visible = if composing {
-            self.ime_caret.is_some()
-        } else {
-            self.caret == self.anchor
-        };
+        self.caret_visible = self.focused()
+            && if composing {
+                self.ime_caret.is_some()
+            } else {
+                self.caret == self.anchor
+            };
         self.blink = (self.caret_visible && !composing).then_some(now + BLINK);
     }
 
@@ -284,7 +303,7 @@ impl Search {
             .then(|| (self.origin() + self.caret_offset(), Y - 8.0))
     }
 
-    pub fn draw(&mut self, canvas: &Canvas, now: Instant) -> bool {
+    pub fn draw(&mut self, canvas: &Canvas, palette: Palette, now: Instant) -> bool {
         let mut moving = self.reveal.active();
         moving |= self.focus.advance(now);
         moving |= self.hover.advance(now);
@@ -296,9 +315,9 @@ impl Search {
             return moving;
         }
         let field = self.field();
-        let ink = |alpha| white(alpha * self.reveal.value);
+        let ink = |alpha| palette.ink(alpha * self.reveal.value);
         let emphasis = self.focus.value.max(self.hover.value * 0.32);
-        capsule(canvas, field, emphasis, self.reveal.value);
+        capsule(canvas, field, emphasis, self.reveal.value, palette);
         self.icon.draw(
             canvas,
             Point::new(field.left + 20.0, Y),
@@ -324,7 +343,10 @@ impl Search {
             );
         } else if !range.is_empty() {
             let end = origin + self.line.x(range.end);
-            canvas.draw_rect(Rect::new(start, Y - 9.0, end, Y + 9.0), &ink(0.22));
+            canvas.draw_rect(
+                Rect::new(start, Y - 9.0, end, Y + 9.0),
+                &palette.tint(0.36 * self.reveal.value),
+            );
         }
         if let Some(text) = &self.line.blob {
             canvas.draw_text_blob(text, (origin, baseline), &ink(0.93));
@@ -333,7 +355,10 @@ impl Search {
         }
         if self.caret_visible {
             let x = snap(origin + self.caret_offset());
-            canvas.draw_rect(Rect::from_xywh(x, Y - 8.0, 1.0 / scale, 16.0), &ink(0.95));
+            canvas.draw_rect(
+                Rect::from_xywh(x, Y - 8.0, 1.5, 16.0),
+                &palette.tint(self.reveal.value),
+            );
         }
         canvas.restore_to_count(save);
         moving

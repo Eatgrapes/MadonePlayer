@@ -3,7 +3,7 @@ use skia_safe::{
     gradient::{Colors, Gradient, Interpolation, shaders},
 };
 
-use super::fill;
+use super::{Palette, fill};
 
 fn gradient(bounds: Rect, colors: [u32; 3]) -> Paint {
     let colors = colors.map(|color| Color4f::from(Color::new(color)));
@@ -30,16 +30,30 @@ impl Glass {
     const SHADOW_SIGMA: f32 = 9.0;
     pub const OUTSET: f32 = 3.0 * Self::SHADOW_SIGMA + 2.0;
 
-    pub fn new(bounds: Rect) -> Self {
-        let mut shadow = fill(0x79000000);
+    pub fn new(bounds: Rect, palette: Palette) -> Self {
+        let mut shadow = fill(palette.color(0x24000000, 0x79000000));
         shadow.set_mask_filter(MaskFilter::blur(
             BlurStyle::Normal,
             Self::SHADOW_SIGMA,
             true,
         ));
-        let mut material = gradient(bounds, [0x0dffffff, 0x08ffffff, 0x05ffffff]);
-        material.set_mask_filter(MaskFilter::blur(BlurStyle::Inner, 5.0, true));
-        let mut rim = gradient(bounds, [0x30ffffff, 0x10ffffff, 0x25ffffff]);
+        let material = if palette.solid {
+            fill(palette.color(0xffededf0, 0xff29292b))
+        } else {
+            let colors = if palette.dark {
+                [0x0dffffff, 0x08ffffff, 0x05ffffff]
+            } else {
+                [0x0a494960, 0x12494960, 0x0e494960]
+            };
+            let mut material = gradient(bounds, colors);
+            material.set_mask_filter(MaskFilter::blur(BlurStyle::Inner, 5.0, true));
+            material
+        };
+        let mut rim = if palette.dark {
+            gradient(bounds, [0x30ffffff, 0x10ffffff, 0x25ffffff])
+        } else {
+            gradient(bounds, [0xc0ffffff, 0x60ffffff, 0x12000000])
+        };
         rim.set_stroke(true).set_stroke_width(0.9);
         Self {
             shape: RRect::new_rect_xy(bounds, 18.0, 18.0),

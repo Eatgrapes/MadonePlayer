@@ -9,21 +9,21 @@ use skia_safe::{Canvas, ClipOp, Contains, FontMgr, Point, RRect, Rect};
 
 use super::sidebar::{INSET, WIDTH};
 use crate::{
-    Target, WINDOW_RADIUS, WindowAction,
-    drawing::{Symbol, fill, white},
+    Language, Target, WINDOW_RADIUS, WindowAction,
+    drawing::{Palette, Symbol, fill},
     motion::Motion,
 };
 use navigation::Navigation;
 use search::Search;
 pub use search::SearchInput;
-use traffic_lights::TrafficLights;
+pub(crate) use traffic_lights::TrafficLights;
 
 const Y: f32 = 30.0;
 const HEADER_HEIGHT: f32 = 52.0;
 const NAV_WIDTH: f32 = 60.0;
 const SEARCH_WIDTH: f32 = 260.0;
 
-fn capsule(canvas: &Canvas, bounds: Rect, emphasis: f32, opacity: f32) {
+fn capsule(canvas: &Canvas, bounds: Rect, emphasis: f32, opacity: f32, palette: Palette) {
     let radius = bounds.height() * 0.5;
     let pixel = 1.0 / canvas.local_to_device_as_3x3().scale_x();
     let shape = RRect::new_rect_xy(bounds, radius, radius);
@@ -33,11 +33,14 @@ fn capsule(canvas: &Canvas, bounds: Rect, emphasis: f32, opacity: f32) {
         bounds.with_offset((0.0, 2.0)),
         radius,
         radius,
-        fill(0xff000000).set_alpha_f(0.33 * opacity),
+        fill(0xff000000).set_alpha_f(if palette.dark { 0.33 } else { 0.09 } * opacity),
     );
     canvas.restore_to_count(save);
-    canvas.draw_rrect(shape, fill(0xff222222).set_alpha_f(opacity));
-    let mut rim = white((0.14 + 0.27 * emphasis) * opacity);
+    canvas.draw_rrect(
+        shape,
+        fill(palette.color(0xffffffff, 0xff222222)).set_alpha_f(opacity),
+    );
+    let mut rim = palette.ink((0.14 + 0.27 * emphasis) * opacity);
     rim.set_stroke(true).set_stroke_width(pixel);
     let inset = pixel * 0.5;
     canvas.draw_round_rect(
@@ -58,14 +61,14 @@ pub(crate) struct Toolbar {
 }
 
 impl Toolbar {
-    pub fn new(manager: FontMgr) -> Result<Self, &'static str> {
+    pub fn new(manager: FontMgr, language: Language) -> Result<Self, &'static str> {
         Ok(Self {
             lights: TrafficLights::new(),
             toggle: Symbol::new(icons::SIDEBAR_LEFT, 19.5),
             toggle_hover: Motion::default(),
             width: 0.0,
             navigation: Navigation::new(),
-            search: Search::new(manager)?,
+            search: Search::new(manager, language)?,
         })
     }
 
@@ -159,21 +162,26 @@ impl Toolbar {
         canvas: &Canvas,
         open: f32,
         pressed: Option<Target>,
+        palette: Palette,
         now: Instant,
     ) -> bool {
-        let mut moving = self.lights.draw(canvas, pressed, now);
+        let window_button = match pressed {
+            Some(Target::Window(action)) => Some(action),
+            _ => None,
+        };
+        let mut moving = self.lights.draw(canvas, window_button, now);
         moving |= self.toggle_hover.advance(now);
         let center = Point::new(Self::toggle_x(open), Y);
         let hover = self.toggle_hover.value;
         if hover > 0.0 {
-            canvas.draw_circle(center, 16.0, &white(0.07 * hover));
+            canvas.draw_circle(center, 16.0, &palette.ink(0.07 * hover));
         }
         self.toggle
-            .draw(canvas, center, &white(0.74 + 0.24 * hover));
+            .draw(canvas, center, &palette.ink(0.74 + 0.24 * hover));
         moving |= self
             .navigation
-            .draw(canvas, Self::navigation_bounds(open), now);
-        moving |= self.search.draw(canvas, now);
+            .draw(canvas, Self::navigation_bounds(open), palette, now);
+        moving |= self.search.draw(canvas, palette, now);
         moving
     }
 }

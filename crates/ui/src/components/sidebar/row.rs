@@ -1,10 +1,11 @@
 use std::time::Instant;
 
-use skia_safe::{Canvas, Font, Point, Rect, TextBlob};
+use skia_safe::{Canvas, Color4f, Font, Point, Rect, TextBlob};
 
 use super::{ICON_X, LEFT, Page, view::Element};
 use crate::{
-    drawing::{Symbol, fill, white},
+    Language,
+    drawing::{Palette, Symbol, white},
     motion::Motion,
 };
 
@@ -19,9 +20,19 @@ pub(super) struct Row {
 }
 
 impl Row {
-    pub fn new(element: &Element, regular: &Font, heading: &Font, selected: Page) -> Self {
+    pub fn new(
+        element: &Element,
+        regular: &Font,
+        heading: &Font,
+        selected: Page,
+        language: Language,
+    ) -> Self {
         let (page, text, icon) = match *element {
-            Element::Section(title) => (None, TextBlob::from_str(title, heading), None),
+            Element::Section(title) => (
+                None,
+                TextBlob::from_str(language.text(title), heading),
+                None,
+            ),
             Element::Link(page, label, icon) => {
                 let size = match page {
                     Page::FavoriteSongs => 10.5,
@@ -31,7 +42,7 @@ impl Row {
                 };
                 (
                     Some(page),
-                    TextBlob::from_str(label, regular),
+                    TextBlob::from_str(language.text(label), regular),
                     Some(Symbol::new(icon, size)),
                 )
             }
@@ -72,8 +83,8 @@ impl Row {
         self.highlight.active()
     }
 
-    pub fn draw(&mut self, canvas: &Canvas, opacity: f32) {
-        let ink = |alpha| white(alpha * opacity);
+    pub fn draw(&mut self, canvas: &Canvas, opacity: f32, palette: Palette) {
+        let ink = |alpha| palette.ink(alpha * opacity);
         let scale = canvas.local_to_device_as_3x3().scale_x();
         let snap = |v: f32| (v * scale).round() / scale;
         let y = snap(self.bounds.center_y());
@@ -94,10 +105,20 @@ impl Row {
             let center = Point::new(snap(ICON_X), y);
             if page == Page::FavoriteSongs {
                 let tile = Rect::from_xywh(center.x - 8.0, y - 8.0, 16.0, 16.0);
-                canvas.draw_round_rect(tile, 3.4, 3.4, &ink(0.97));
-                icon.draw(canvas, center, fill(0xffff2d55).set_alpha_f(opacity));
+                canvas.draw_round_rect(tile, 3.4, 3.4, &white(0.97 * opacity));
+                icon.draw(canvas, center, &palette.tint(opacity));
             } else {
-                icon.draw(canvas, center, &ink(0.79 + 0.21 * emphasis));
+                let mut paint = ink(0.79 + 0.21 * emphasis);
+                if emphasis > 0.48 {
+                    let amount = (emphasis - 0.48) / 0.52;
+                    let mut color = paint.color4f();
+                    let accent = Color4f::from(palette.accent);
+                    for i in 0..3 {
+                        color[i] += (accent[i] - color[i]) * amount;
+                    }
+                    paint.set_color4f(color, None);
+                }
+                icon.draw(canvas, center, &paint);
             }
         }
         if let Some(text) = &self.text {

@@ -2,7 +2,9 @@
 
 mod components;
 mod drawing;
+mod i18n;
 mod motion;
+mod preferences;
 
 use std::time::Instant;
 
@@ -13,9 +15,12 @@ use components::{
 use motion::Motion;
 use skia_safe::{Canvas, FontMgr, IRect, Point};
 
+pub use components::settings::SettingsUi;
 pub use components::sidebar::Page;
 pub use components::toolbar::SearchInput;
 pub use drawing::WINDOW_RADIUS;
+pub use i18n::Language;
+pub use preferences::{Accent, Appearance, Preferences, Startup};
 
 const SIDEBAR_EXTENT: f32 = INSET + WIDTH + drawing::Glass::OUTSET;
 
@@ -25,6 +30,7 @@ pub enum WindowAction {
     Minimize,
     ToggleMaximize,
     Drag,
+    OpenSettings,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,6 +54,7 @@ impl Target {
 }
 
 pub struct Ui {
+    preferences: Preferences,
     sidebar: Sidebar,
     toolbar: Toolbar,
     open: Motion,
@@ -60,10 +67,21 @@ pub struct Ui {
 
 impl Ui {
     pub fn new(height: f32) -> Result<Self, &'static str> {
+        Self::with_preferences(height, Preferences::default())
+    }
+
+    pub fn with_preferences(height: f32, preferences: Preferences) -> Result<Self, &'static str> {
         let manager = FontMgr::default();
+        let page = preferences.startup.page();
+        let sidebar = Sidebar::new(&manager, height, page, preferences)?;
+        let mut toolbar = Toolbar::new(manager, preferences.language)?;
+        if page == Page::Search {
+            toolbar.search.set_active(true, Instant::now());
+        }
         Ok(Self {
-            sidebar: Sidebar::new(&manager, height)?,
-            toolbar: Toolbar::new(manager)?,
+            preferences,
+            sidebar,
+            toolbar,
             open: Motion::at(1.0),
             height,
             maximized: false,
@@ -77,11 +95,35 @@ impl Ui {
         self.sidebar.selected
     }
 
+    pub fn set_preferences(
+        &mut self,
+        preferences: Preferences,
+        now: Instant,
+    ) -> Result<(), &'static str> {
+        if self.preferences.language != preferences.language {
+            let manager = FontMgr::default();
+            self.sidebar = Sidebar::new(&manager, self.height, self.selected(), preferences)?;
+            self.sidebar.hover(self.hovered.and_then(Target::page), now);
+            self.toolbar
+                .search
+                .set_language(&manager, preferences.language)?;
+        } else if self.preferences.appearance != preferences.appearance
+            || self.preferences.reduce_transparency != preferences.reduce_transparency
+        {
+            self.sidebar.resize(self.height, preferences.into());
+        }
+        self.preferences = preferences;
+        if !preferences.keep_search && self.selected() != Page::Search {
+            self.toolbar.search.clear(now);
+        }
+        Ok(())
+    }
+
     pub fn resize(&mut self, height: f32, maximized: bool, now: Instant) {
         self.maximized = maximized;
         if height > 0.0 && height != self.height {
             self.height = height;
-            self.sidebar.resize(height);
+            self.sidebar.resize(height, self.preferences.into());
             self.update_hover(now);
         }
     }
@@ -191,6 +233,7 @@ impl Ui {
         match pressed {
             Target::Window(action) => return Some(action),
             Target::Toggle => self.open.to(1.0 - self.open.target, now, 0.30),
+            Target::Link(Page::Settings) => return Some(WindowAction::OpenSettings),
             Target::Link(_) | Target::Back | Target::Forward => {
                 if let Some(page) = self
                     .toolbar
@@ -200,6 +243,9 @@ impl Ui {
                 {
                     self.sidebar.select(page, pressed.page(), now);
                     self.toolbar.search.set_active(page == Page::Search, now);
+                    if page != Page::Search && !self.preferences.keep_search {
+                        self.toolbar.search.clear(now);
+                    }
                 }
             }
             Target::ClearSearch => {
@@ -223,14 +269,17 @@ impl Ui {
             self.update_hover(now);
         }
         let pressed = self.pressed.filter(|target| Some(*target) == self.hovered);
-        drawing::window(canvas, self.maximized, |scale| {
+        let palette = self.preferences.into();
+        drawing::window(canvas, self.maximized, palette, |scale| {
             if self.open.value > 0.0 {
                 let save = canvas.save();
                 canvas.translate(((self.offset() * scale).round() / scale, 0.0));
-                moving |= self.sidebar.draw(canvas, self.open.value, now);
+                moving |= self.sidebar.draw(canvas, self.open.value, palette, now);
                 canvas.restore_to_count(save);
             }
-            moving |= self.toolbar.draw(canvas, self.open.value, pressed, now);
+            moving |= self
+                .toolbar
+                .draw(canvas, self.open.value, pressed, palette, now);
         });
         moving
     }

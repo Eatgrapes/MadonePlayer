@@ -1,0 +1,27 @@
+LanguageName=English
+Settings=Settings
+
+Search=Search
+Home=Home
+Library=Library
+Pins=Pins
+Songs=Songs
+Artists=Artists
+Albums=Albums
+Genres=Genres
+Playlists=Playlists
+AllPlaylists=All Playlists
+FavoriteSongs=Favorite Songs
+
+General=General
+Language=Language
+OpenAtLaunch=Open at launch
+KeepSearch=Keep search text
+KeepSearchHint=Keep your search when switching pages.
+
+Appearance=Appearance
+Light=Light
+Dark=Dark
+AccentColor=Accent color
+ReduceTransparency=Reduce transparency
+ReduceTransparencyHint=Use solid backgrounds for sidebars.

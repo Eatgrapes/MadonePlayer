@@ -4,7 +4,7 @@ use skia_safe::{Canvas, Path, Point, paint::Cap};
 
 use super::Y;
 use crate::{
-    Target, WindowAction,
+    WindowAction,
     drawing::{Symbol, fill},
     motion::Motion,
 };
@@ -15,7 +15,7 @@ const LIGHTS: [(f32, u32, WindowAction); 3] = [
     (72.0, 0xff28c840, WindowAction::ToggleMaximize),
 ];
 
-pub(super) struct TrafficLights {
+pub(crate) struct TrafficLights {
     zoom: Symbol,
     hover: Motion,
 }
@@ -50,11 +50,11 @@ impl TrafficLights {
         self.hover.active()
     }
 
-    pub fn draw(&mut self, canvas: &Canvas, pressed: Option<Target>, now: Instant) -> bool {
+    pub fn draw(&mut self, canvas: &Canvas, pressed: Option<WindowAction>, now: Instant) -> bool {
         let moving = self.hover.advance(now);
         for (x, color, action) in LIGHTS {
             canvas.draw_circle((x, Y), 6.85, &fill(color));
-            if pressed == Some(Target::Window(action)) {
+            if pressed == Some(action) {
                 canvas.draw_circle((x, Y), 6.85, &fill(0x37000000));
             }
         }

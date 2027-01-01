@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 ferraqua-icons = "1"
+serde = { version = "1", features = ["derive"] }
 skia-safe.workspace = true
 unicode-segmentation = "1"
 
