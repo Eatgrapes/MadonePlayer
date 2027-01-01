@@ -1,4 +1,4 @@
-//! Native Skia rendering with Direct3D 11 on Windows and Graphite/Vulkan on Linux.
+//! Native Skia rendering with Direct3D 11 on Windows and OpenGL ES/EGL on Linux.
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 compile_error!("renderer supports Windows and Linux");
@@ -6,19 +6,17 @@ compile_error!("renderer supports Windows and Linux");
 #[cfg(windows)]
 mod d3d11;
 #[cfg(target_os = "linux")]
-mod graphite;
-#[cfg(target_os = "linux")]
-mod images;
-#[cfg(target_os = "linux")]
-mod vulkan;
+mod gles;
 
 #[cfg(windows)]
 use d3d11::Backend;
+#[cfg(target_os = "linux")]
+use gles::Backend;
+#[cfg(target_os = "linux")]
+pub use gles::x11_visual;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 pub use skia_safe as skia;
 use thiserror::Error;
-#[cfg(target_os = "linux")]
-use vulkan::Backend;
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -30,17 +28,11 @@ pub enum Error {
     #[error("Direct3D 11 error: {0}")]
     Direct3D(#[from] windows::core::Error),
     #[cfg(target_os = "linux")]
-    #[error("Graphite failed to {0}")]
-    Graphite(&'static str),
+    #[error("EGL error: {0}")]
+    Egl(#[from] glutin::error::Error),
     #[cfg(target_os = "linux")]
-    #[error("Graphite rejected the recording ({0:?})")]
-    Recording(skia::gpu::graphite::InsertStatus),
-    #[cfg(target_os = "linux")]
-    #[error("Vulkan loader unavailable: {0}")]
-    Loader(#[from] ash::LoadingError),
-    #[cfg(target_os = "linux")]
-    #[error("Vulkan error: {0:?}")]
-    Vulkan(#[from] ash::vk::Result),
+    #[error("Skia could not submit the GLES frame: {0}")]
+    Flush(#[from] skia::gpu::ganesh::FlushError),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

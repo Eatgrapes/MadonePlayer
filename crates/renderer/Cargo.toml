@@ -19,10 +19,9 @@ windows = { version = "0.62.2", features = [
 ] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-ash = { version = "0.38", default-features = false, features = ["loaded", "std"] }
-ash-window = "0.13"
-lru = { version = "0.19", default-features = false }
+glutin = { version = "0.32.3", default-features = false, features = ["egl", "wayland", "x11"] }
+skia-safe = { workspace = true, features = ["gl"] }
 
-# The local Windows GNU/LLVM archive for this Skia revision uses the Linux feature set.
-[target.'cfg(any(target_os = "linux", all(windows, target_abi = "llvm")))'.dependencies]
+# Match the prebuilt Skia archive for the Windows GNU/LLVM toolchain.
+[target.'cfg(all(windows, target_abi = "llvm"))'.dependencies]
 skia-safe = { workspace = true, features = ["graphite", "vulkan", "textlayout", "embed-icudtl"] }

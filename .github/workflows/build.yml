@@ -40,7 +40,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang libclang-dev ninja-build pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev
+            clang libclang-dev ninja-build pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
+            libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libwayland-egl1 libxrender1 \
+            xvfb xauth fonts-noto-cjk
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -49,6 +51,14 @@ jobs:
 
       - name: Build and link the player
         run: cargo build --workspace --locked
+      - name: Start the GLES player on Mesa
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          result=0
+          xvfb-run -a timeout 5s target/debug/madone-player || result=$?
+          test "$result" -eq 124
       - name: Test
         run: cargo test --workspace --locked
       - name: Clippy

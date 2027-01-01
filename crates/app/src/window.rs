@@ -30,6 +30,14 @@ impl PlayerWindow {
             .with_transparent(cfg!(target_os = "linux"))
             .with_inner_size(LogicalSize::new(1080.0, 720.0))
             .with_min_inner_size(LogicalSize::new(440.0, 440.0));
+        #[cfg(target_os = "linux")]
+        let attributes = match renderer::x11_visual(event_loop)? {
+            Some(visual) => {
+                use winit::platform::x11::WindowAttributesExtX11;
+                attributes.with_x11_visual(visual)
+            }
+            None => attributes,
+        };
         let window = event_loop.create_window(attributes)?;
         let height = window
             .inner_size()
