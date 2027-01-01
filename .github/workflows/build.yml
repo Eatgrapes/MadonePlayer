@@ -42,7 +42,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             clang libclang-dev ninja-build pkg-config libfontconfig1-dev libfreetype-dev libxkbcommon-dev \
             libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri libwayland-egl1 libxrender1 \
-            xvfb xauth fonts-noto-cjk
+            libxkbcommon-x11-0 xvfb xauth fonts-noto-cjk
 
       - uses: dtolnay/rust-toolchain@stable
         with:
