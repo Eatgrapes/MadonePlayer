@@ -6,7 +6,7 @@ use std::{
 };
 
 use ferraqua_icons::icons;
-use skia_safe::{Canvas, FontMgr, Point, Rect, TextBlob, font_style::Weight};
+use skia_safe::{Canvas, Contains, FontMgr, Point, Rect, TextBlob, font_style::Weight};
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Y, capsule};
@@ -45,6 +45,7 @@ pub(crate) struct Search {
     anchor: usize,
     preedit: String,
     ime_caret: Option<usize>,
+    reveal: Motion,
     focus: Motion,
     hover: Motion,
     blink: Option<Instant>,
@@ -66,6 +67,7 @@ impl Search {
             anchor: 0,
             preedit: String::new(),
             ime_caret: None,
+            reveal: Motion::default(),
             focus: Motion::default(),
             hover: Motion::default(),
             blink: None,
@@ -77,12 +79,36 @@ impl Search {
         &self.query
     }
 
+    pub fn set_active(&mut self, active: bool, now: Instant) {
+        if active {
+            self.reveal.to(1.0, now, 0.26);
+            self.focus.to(1.0, now, 0.16);
+            self.reset_blink(now);
+        } else {
+            self.reveal.to(0.0, now, 0.18);
+            self.blur(now);
+        }
+    }
+
+    pub fn layout(&mut self, bounds: Rect, now: Instant) -> bool {
+        let changed = self.bounds != bounds || self.reveal.active();
+        self.bounds = bounds;
+        self.reveal.advance(now);
+        changed
+    }
+
+    // Keep the full frame for damage tracking, including the last frame of a dismissal.
+    fn field(&self) -> Rect {
+        let inset = self.bounds.width() * 0.10 * (1.0 - self.reveal.value);
+        self.bounds.with_inset((inset, 0.0))
+    }
+
     pub fn focused(&self) -> bool {
         self.focus.target > 0.0
     }
 
     pub fn needs_redraw(&self) -> bool {
-        self.focused() || self.focus.active() || self.hover.active()
+        self.reveal.active() || self.focused() || self.focus.active() || self.hover.active()
     }
 
     pub fn next_redraw(&self) -> Option<Instant> {
@@ -93,11 +119,14 @@ impl Search {
         self.focused() && !self.query.is_empty() && self.preedit.is_empty()
     }
 
-    pub fn hit_test(&self, point: Point) -> Target {
-        if self.show_clear() && point.x >= self.bounds.right - 30.0 {
-            Target::ClearSearch
+    pub fn hit_test(&self, point: Point) -> Option<Target> {
+        let field = self.field();
+        if self.reveal.target == 0.0 || self.reveal.value == 0.0 || !field.contains(point) {
+            None
+        } else if self.show_clear() && point.x >= field.right - 30.0 {
+            Some(Target::ClearSearch)
         } else {
-            Target::Search
+            Some(Target::Search)
         }
     }
 
@@ -222,11 +251,12 @@ impl Search {
     }
 
     fn text_bounds(&self) -> Rect {
+        let field = self.field();
         let right = if self.show_clear() { 31.0 } else { 14.0 };
         Rect::new(
-            self.bounds.left + TEXT_INSET,
+            field.left + TEXT_INSET,
             Y - 11.0,
-            self.bounds.right - right,
+            field.right - right,
             Y + 11.0,
         )
     }
@@ -255,28 +285,28 @@ impl Search {
     }
 
     pub fn draw(&mut self, canvas: &Canvas, now: Instant) -> bool {
-        let mut moving = self.focus.advance(now);
+        let mut moving = self.reveal.active();
+        moving |= self.focus.advance(now);
         moving |= self.hover.advance(now);
         if self.blink.is_some_and(|deadline| now >= deadline) {
             self.caret_visible = !self.caret_visible;
             self.blink = Some(now + BLINK);
         }
-        if self.bounds.is_empty() {
+        if self.reveal.value == 0.0 || self.bounds.is_empty() {
             return moving;
         }
+        let field = self.field();
+        let ink = |alpha| white(alpha * self.reveal.value);
         let emphasis = self.focus.value.max(self.hover.value * 0.32);
-        capsule(canvas, self.bounds, emphasis);
+        capsule(canvas, field, emphasis, self.reveal.value);
         self.icon.draw(
             canvas,
-            Point::new(self.bounds.left + 20.0, Y),
-            &white(0.86 + 0.14 * emphasis),
+            Point::new(field.left + 20.0, Y),
+            &ink(0.86 + 0.14 * emphasis),
         );
         if self.show_clear() {
-            self.clear.draw(
-                canvas,
-                Point::new(self.bounds.right - 18.0, Y),
-                &white(0.58),
-            );
+            self.clear
+                .draw(canvas, Point::new(field.right - 18.0, Y), &ink(0.58));
         }
         let scale = canvas.local_to_device_as_3x3().scale_x();
         let snap = |v: f32| (v * scale).round() / scale;
@@ -290,20 +320,20 @@ impl Search {
             let end = origin + self.line.x(range.start + self.preedit.len());
             canvas.draw_rect(
                 Rect::new(start, Y + 7.0, end, Y + 7.0 + 1.0 / scale),
-                &white(0.8),
+                &ink(0.8),
             );
         } else if !range.is_empty() {
             let end = origin + self.line.x(range.end);
-            canvas.draw_rect(Rect::new(start, Y - 9.0, end, Y + 9.0), &white(0.22));
+            canvas.draw_rect(Rect::new(start, Y - 9.0, end, Y + 9.0), &ink(0.22));
         }
         if let Some(text) = &self.line.blob {
-            canvas.draw_text_blob(text, (origin, baseline), &white(0.93));
+            canvas.draw_text_blob(text, (origin, baseline), &ink(0.93));
         } else if let Some(text) = &self.placeholder {
-            canvas.draw_text_blob(text, (origin, baseline), &white(0.51));
+            canvas.draw_text_blob(text, (origin, baseline), &ink(0.51));
         }
         if self.caret_visible {
             let x = snap(origin + self.caret_offset());
-            canvas.draw_rect(Rect::from_xywh(x, Y - 8.0, 1.0 / scale, 16.0), &white(0.95));
+            canvas.draw_rect(Rect::from_xywh(x, Y - 8.0, 1.0 / scale, 16.0), &ink(0.95));
         }
         canvas.restore_to_count(save);
         moving

@@ -26,7 +26,7 @@ impl Row {
                 let size = match page {
                     Page::FavoriteSongs => 10.5,
                     Page::Genres => 20.0,
-                    Page::Songs => 17.5,
+                    Page::Search | Page::Songs => 17.5,
                     _ => 18.5,
                 };
                 (

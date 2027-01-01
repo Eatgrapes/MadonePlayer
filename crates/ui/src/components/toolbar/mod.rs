@@ -5,7 +5,7 @@ mod traffic_lights;
 use std::time::Instant;
 
 use ferraqua_icons::icons;
-use skia_safe::{Canvas, Contains, FontMgr, Point, Rect};
+use skia_safe::{Canvas, ClipOp, Contains, FontMgr, Point, RRect, Rect};
 
 use super::sidebar::{INSET, WIDTH};
 use crate::{
@@ -23,13 +23,21 @@ const HEADER_HEIGHT: f32 = 52.0;
 const NAV_WIDTH: f32 = 60.0;
 const SEARCH_WIDTH: f32 = 260.0;
 
-fn capsule(canvas: &Canvas, bounds: Rect, emphasis: f32) {
+fn capsule(canvas: &Canvas, bounds: Rect, emphasis: f32, opacity: f32) {
     let radius = bounds.height() * 0.5;
     let pixel = 1.0 / canvas.local_to_device_as_3x3().scale_x();
-    let shadow = bounds.with_offset((0.0, 2.0));
-    canvas.draw_round_rect(shadow, radius, radius, &fill(0x54000000));
-    canvas.draw_round_rect(bounds, radius, radius, &fill(0xff222222));
-    let mut rim = white(0.14 + 0.27 * emphasis);
+    let shape = RRect::new_rect_xy(bounds, radius, radius);
+    let save = canvas.save();
+    canvas.clip_rrect(shape, ClipOp::Difference, true);
+    canvas.draw_round_rect(
+        bounds.with_offset((0.0, 2.0)),
+        radius,
+        radius,
+        fill(0xff000000).set_alpha_f(0.33 * opacity),
+    );
+    canvas.restore_to_count(save);
+    canvas.draw_rrect(shape, fill(0xff222222).set_alpha_f(opacity));
+    let mut rim = white((0.14 + 0.27 * emphasis) * opacity);
     rim.set_stroke(true).set_stroke_width(pixel);
     let inset = pixel * 0.5;
     canvas.draw_round_rect(
@@ -77,11 +85,9 @@ impl Toolbar {
         Rect::from_xywh(left, Y - 18.0, available, 36.0)
     }
 
-    pub fn layout(&mut self, width: f32, open: f32) -> bool {
-        let resized = self.width != width;
+    pub fn layout(&mut self, width: f32, open: f32, now: Instant) -> bool {
         self.width = width;
-        self.search.bounds = Self::search_bounds(width, open);
-        resized
+        self.search.layout(Self::search_bounds(width, open), now)
     }
 
     pub fn redraw_bounds(&self, sliding: bool) -> Rect {
@@ -131,8 +137,8 @@ impl Toolbar {
                 Target::Forward
             });
         }
-        if self.search.bounds.contains(point) {
-            return Some(self.search.hit_test(point));
+        if let Some(target) = self.search.hit_test(point) {
+            return Some(target);
         }
         (point.y < HEADER_HEIGHT).then_some(Target::Window(WindowAction::Drag))
     }

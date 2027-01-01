@@ -95,7 +95,7 @@ impl Navigation {
     }
 
     pub fn draw(&mut self, canvas: &Canvas, bounds: Rect, now: Instant) -> bool {
-        capsule(canvas, bounds, 0.0);
+        capsule(canvas, bounds, 0.0, 1.0);
         let x = bounds.center_x();
         let pixel = 1.0 / canvas.local_to_device_as_3x3().scale_x();
         let divider = Rect::from_xywh((x / pixel).floor() * pixel, Y - 6.0, pixel, 12.0);

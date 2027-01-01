@@ -175,7 +175,7 @@ impl Ui {
                 (Some(Target::Search), Some(point)) => {
                     self.toolbar.search.point(point.x, false, now)
                 }
-                (Some(Target::ClearSearch), _) => {}
+                (Some(Target::ClearSearch | Target::Link(Page::Search)), _) => {}
                 _ => self.toolbar.search.blur(now),
             }
             if self.hovered == Some(Target::Window(WindowAction::Drag)) {
@@ -196,8 +196,10 @@ impl Ui {
                     .toolbar
                     .navigation
                     .follow(pressed, self.selected(), now)
+                    .or(pressed.page())
                 {
                     self.sidebar.select(page, pressed.page(), now);
+                    self.toolbar.search.set_active(page == Page::Search, now);
                 }
             }
             Target::ClearSearch => {
@@ -217,7 +219,7 @@ impl Ui {
         let mut moving = self.open.advance(now);
         let width =
             canvas.base_layer_size().width as f32 / canvas.local_to_device_as_3x3().scale_x();
-        if self.toolbar.layout(width, self.open.value) || old_open != self.open.value {
+        if self.toolbar.layout(width, self.open.value, now) || old_open != self.open.value {
             self.update_hover(now);
         }
         let pressed = self.pressed.filter(|target| Some(*target) == self.hovered);
